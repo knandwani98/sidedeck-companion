@@ -11,9 +11,11 @@ final class LinkServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.sidedeck.companion.link")
     private let getAudioState: GetAudioState
     private let setVolume: SetVolume
-    private let toggleMute: ToggleMute
     private let getBrightness: GetBrightness
     private let setBrightness: SetBrightness
+    private let observeAudioState: ObserveAudioState
+    private let pressButton: PressButton
+    private let deck: any DeckRepository
     private let store: any DeviceStoring
     private let pairingSession: PairingSession
     private let completePairing: CompletePairing
@@ -22,28 +24,35 @@ final class LinkServer: @unchecked Sendable {
     private var buffer = FrameBuffer()
     private var didReceiveHello = false
     private var connectedKeyId: String?
+    private var clientIsPro = false
+    private var stateTask: Task<Void, Never>?
 
     init(
         getAudioState: GetAudioState,
         setVolume: SetVolume,
-        toggleMute: ToggleMute,
         getBrightness: GetBrightness,
         setBrightness: SetBrightness,
+        observeAudioState: ObserveAudioState,
+        pressButton: PressButton,
+        deck: any DeckRepository,
         store: any DeviceStoring,
         pairingSession: PairingSession,
         completePairing: CompletePairing
     ) {
         self.getAudioState = getAudioState
         self.setVolume = setVolume
-        self.toggleMute = toggleMute
         self.getBrightness = getBrightness
         self.setBrightness = setBrightness
+        self.observeAudioState = observeAudioState
+        self.pressButton = pressButton
+        self.deck = deck
         self.store = store
         self.pairingSession = pairingSession
         self.completePairing = completePairing
     }
 
     func start() {
+        startObservingState()
         queue.async { [weak self] in
             self?.restartLocked()
         }
@@ -67,7 +76,24 @@ final class LinkServer: @unchecked Sendable {
         }
     }
 
+    func publishDeck() {
+        queue.async { [weak self] in
+            guard let self, let connection = self.connection, self.didReceiveHello else { return }
+            guard let deckFile = try? self.deck.load() else { return }
+            self.send(
+                Message(
+                    id: UUID().uuidString,
+                    type: .deck,
+                    payload: .deck(DeckLoader.clientDeck(from: deckFile, isPro: self.clientIsPro))
+                ),
+                on: connection
+            )
+        }
+    }
+
     func stop() {
+        stateTask?.cancel()
+        stateTask = nil
         queue.async { [weak self] in
             self?.connection?.cancel()
             self?.listener?.cancel()
@@ -239,6 +265,7 @@ final class LinkServer: @unchecked Sendable {
         switch message.payload {
         case .hello(let payload):
             didReceiveHello = true
+            clientIsPro = payload.isPro
             let keyId = negotiatedKeyId(from: connection) ?? connectedKeyId
             connectedKeyId = keyId
             if let keyId, keyId != DevelopmentLinkKey.identity {
@@ -265,6 +292,7 @@ final class LinkServer: @unchecked Sendable {
             }
             let audio = try? getAudioState.execute()
             let brightness = try? getBrightness.execute()
+            let deckFile = try? deck.load()
             send(
                 Message(
                     id: message.id,
@@ -277,16 +305,38 @@ final class LinkServer: @unchecked Sendable {
                                 brightness: brightness?.isAvailable ?? false,
                                 accessibility: true
                             ),
-                            deckRevision: 0
+                            deckRevision: deckFile?.revision ?? 0
                         )
                     )
                 ),
                 on: connection
             )
+            if let deckFile {
+                send(
+                    Message(
+                        id: message.id,
+                        type: .deck,
+                        payload: .deck(DeckLoader.clientDeck(from: deckFile, isPro: payload.isPro))
+                    ),
+                    on: connection
+                )
+            }
             sendState(requestId: message.id, on: connection)
         case .press(let payload):
-            if payload.buttonId == "mute" {
-                _ = try toggleMute.execute()
+            let requestId = message.id
+            let buttonId = payload.buttonId
+            Task { [weak self] in
+                await self?.handlePress(buttonId: buttonId, requestId: requestId, on: connection)
+            }
+        case .setValue(let payload):
+            let clamped = min(1, max(0, payload.value))
+            do {
+                switch payload.control {
+                case .volume:
+                    try setVolume.execute(Float(clamped))
+                case .brightness:
+                    try setBrightness.execute(Float(clamped))
+                }
                 send(
                     Message(
                         id: message.id,
@@ -295,35 +345,29 @@ final class LinkServer: @unchecked Sendable {
                     ),
                     on: connection
                 )
-                sendState(requestId: message.id, on: connection)
-            } else {
+            } catch let error as ActionError {
                 send(
                     Message(
                         id: message.id,
                         type: .result,
                         payload: .result(
-                            ResultPayload(requestId: message.id, success: false, errorCode: "unknown_button")
+                            ResultPayload(requestId: message.id, success: false, errorCode: error.errorCode)
+                        )
+                    ),
+                    on: connection
+                )
+            } catch {
+                send(
+                    Message(
+                        id: message.id,
+                        type: .result,
+                        payload: .result(
+                            ResultPayload(requestId: message.id, success: false, errorCode: "action_failed")
                         )
                     ),
                     on: connection
                 )
             }
-        case .setValue(let payload):
-            let clamped = min(1, max(0, payload.value))
-            switch payload.control {
-            case .volume:
-                try setVolume.execute(Float(clamped))
-            case .brightness:
-                try setBrightness.execute(Float(clamped))
-            }
-            send(
-                Message(
-                    id: message.id,
-                    type: .result,
-                    payload: .result(ResultPayload(requestId: message.id, success: true))
-                ),
-                on: connection
-            )
             sendState(requestId: message.id, on: connection)
         case .ping:
             send(Message(id: message.id, type: .pong, payload: .pong), on: connection)
@@ -341,24 +385,79 @@ final class LinkServer: @unchecked Sendable {
         }
     }
 
+    private func handlePress(buttonId: String, requestId: String, on connection: NWConnection) async {
+        do {
+            try await pressButton.execute(buttonId: buttonId)
+            send(
+                Message(
+                    id: requestId,
+                    type: .result,
+                    payload: .result(ResultPayload(requestId: requestId, success: true))
+                ),
+                on: connection
+            )
+        } catch let error as ActionError {
+            send(
+                Message(
+                    id: requestId,
+                    type: .result,
+                    payload: .result(
+                        ResultPayload(requestId: requestId, success: false, errorCode: error.errorCode)
+                    )
+                ),
+                on: connection
+            )
+        } catch {
+            send(
+                Message(
+                    id: requestId,
+                    type: .result,
+                    payload: .result(
+                        ResultPayload(requestId: requestId, success: false, errorCode: "action_failed")
+                    )
+                ),
+                on: connection
+            )
+        }
+        sendState(requestId: requestId, on: connection)
+    }
+
+    private func startObservingState() {
+        stateTask?.cancel()
+        stateTask = Task { [weak self] in
+            guard let self else { return }
+            for await _ in self.observeAudioState.execute() {
+                self.queue.async {
+                    guard let connection = self.connection, self.didReceiveHello else { return }
+                    self.sendState(requestId: UUID().uuidString, on: connection)
+                }
+            }
+        }
+    }
+
     private func sendState(requestId: String, on connection: NWConnection) {
         let audio = try? getAudioState.execute()
         let brightness = try? getBrightness.execute()
-        send(
-            Message(
-                id: requestId,
-                type: .state,
-                payload: .state(
-                    StatePayload(
-                        volume: Double(audio?.volume ?? 0),
-                        mute: audio?.isMuted ?? false,
-                        brightness: Double(brightness?.value ?? 0),
-                        runningButtons: []
+        Task { [weak self] in
+            let running = await self?.pressButton.runningButtons() ?? []
+            let active = self?.pressButton.activeButtons() ?? []
+            self?.send(
+                Message(
+                    id: requestId,
+                    type: .state,
+                    payload: .state(
+                        StatePayload(
+                            volume: Double(audio?.volume ?? 0),
+                            mute: audio?.isMuted ?? false,
+                            brightness: Double(brightness?.value ?? 0),
+                            runningButtons: running,
+                            activeButtons: active
+                        )
                     )
-                )
-            ),
-            on: connection
-        )
+                ),
+                on: connection
+            )
+        }
     }
 
     private func send(_ message: Message, on connection: NWConnection) {

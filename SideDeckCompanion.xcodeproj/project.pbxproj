@@ -23,8 +23,8 @@
 /* Begin PBXFileReference section */
 		A11C0AA00000000000000004 /* SideDeck Companion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "SideDeck Companion.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A11C0AA00000000000000007 /* SideDeckCompanionTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SideDeckCompanionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		A11C0AA00000000000000008 /* SideDeckCompanion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Configuration/SideDeckCompanion.entitlements; sourceTree = "<group>"; };
-		A11C0AA00000000000000009 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Configuration/Info.plist; sourceTree = "<group>"; };
+		A11C0AA00000000000000008 /* Configuration/SideDeckCompanion.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Configuration/SideDeckCompanion.entitlements; sourceTree = "<group>"; };
+		A11C0AA00000000000000009 /* Configuration/Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Configuration/Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -60,8 +60,8 @@
 			children = (
 				A11C0AA00000000000000005 /* SideDeckCompanion */,
 				A11C0AA00000000000000006 /* SideDeckCompanionTests */,
-				A11C0AA00000000000000009 /* Info.plist */,
-				A11C0AA00000000000000008 /* SideDeckCompanion.entitlements */,
+				A11C0AA00000000000000009 /* Configuration/Info.plist */,
+				A11C0AA00000000000000008 /* Configuration/SideDeckCompanion.entitlements */,
 				A11C0AA00000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";

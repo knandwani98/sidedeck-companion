@@ -61,3 +61,19 @@ Machine: MacBook, macOS 27.2.1, 31 December 2026.
 - Each paired device gets its own TLS PSK identity. Unknown or removed keys are rejected after `hello`.
 - The iPhone app is not in this phase. `sidedeck-cli pair` is the stand-in client.
 
+## Phase 5 actions
+
+- Button presses go through `ActionRouter`. The phone sends a button ID, never an action payload.
+- A second press is ignored while that button is still running.
+- Multi-actions run in order and stop at the first failure.
+- The built-in deck has Mute, TextEdit, Apple, My Portfolio, and F13 until the editor saves a file.
+
+## Phase 6 deck editor
+
+- The editor writes `~/Library/Application Support/SideDeck Companion/deck.json` and keeps `deck.json.bak`.
+- A corrupt deck file loads the backup. A missing file seeds the starter deck.
+- Each button currently has one action. Multi-actions stay a Pro feature.
+- After Save, the Mac sends the updated client deck to the connected phone.
+- Core Audio now fans volume and mute changes out to every observer, so the Test Actions window and the phone can both listen.
+- After `hello`, the Mac sends `welcome`, the client deck, and `state`. Later volume or mute changes are pushed as `state`.
+

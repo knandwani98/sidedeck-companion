@@ -20,9 +20,9 @@ struct SideDeckCompanionApp: App {
         .defaultSize(width: 420, height: 560)
 
         Window("Editor", id: AppWindowID.editor) {
-            EditorPlaceholderView()
+            EditorView(viewModel: compositionRoot.editorViewModel)
         }
-        .defaultSize(width: 720, height: 480)
+        .defaultSize(width: 980, height: 860)
     }
 }
 

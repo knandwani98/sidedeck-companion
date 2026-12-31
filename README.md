@@ -18,6 +18,8 @@ The iPhone and iPad app lives in the sibling `sidedeck` folder.
 
 The app name is **SideDeck Companion**. A grid icon appears in the menu bar. There is no Dock icon.
 
+To edit buttons, click the menu-bar icon, then **Open Editor**. Click a slot, set the name, icon, color, and action, then **Save**.
+
 ## Pair
 
 1. Click the menu-bar icon, then **Pair…**.
@@ -36,6 +38,7 @@ The development key is Debug-only:
 
 ```bash
 swift run --package-path Tools/SideDeckCLI sidedeck-cli mute --dev
+swift run --package-path Tools/SideDeckCLI sidedeck-cli press textedit --dev
 ```
 
 ## Test

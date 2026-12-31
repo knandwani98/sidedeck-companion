@@ -6,7 +6,7 @@ import Foundation
 final class CoreAudioController: AudioControlling, @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.sidedeck.companion.audio")
     private let lock = NSLock()
-    private var continuation: AsyncStream<AudioState>.Continuation?
+    private var continuations: [UUID: AsyncStream<AudioState>.Continuation] = [:]
     private var observedDeviceID = AudioDeviceID(0)
     private var isObserving = false
 
@@ -57,15 +57,16 @@ final class CoreAudioController: AudioControlling, @unchecked Sendable {
 
     func observeState() -> AsyncStream<AudioState> {
         AsyncStream { continuation in
+            let id = UUID()
             self.lock.lock()
-            self.continuation = continuation
+            self.continuations[id] = continuation
             self.lock.unlock()
             self.startObservingIfNeeded()
             if let state = try? self.currentState() {
                 continuation.yield(state)
             }
             continuation.onTermination = { [weak self] _ in
-                self?.stopObserving()
+                self?.removeObserver(id)
             }
         }
     }
@@ -88,10 +89,9 @@ final class CoreAudioController: AudioControlling, @unchecked Sendable {
         attachDeviceListenersLocked()
     }
 
-    private func stopObserving() {
+    private func removeObserver(_ id: UUID) {
         lock.lock()
-        continuation = nil
-        isObserving = false
+        continuations[id] = nil
         lock.unlock()
     }
 
@@ -120,9 +120,11 @@ final class CoreAudioController: AudioControlling, @unchecked Sendable {
     private func publishCurrentState() {
         guard let state = try? currentState() else { return }
         lock.lock()
-        let continuation = continuation
+        let observers = Array(continuations.values)
         lock.unlock()
-        continuation?.yield(state)
+        for continuation in observers {
+            continuation.yield(state)
+        }
     }
 
     private func defaultOutputDeviceID() throws -> AudioDeviceID {

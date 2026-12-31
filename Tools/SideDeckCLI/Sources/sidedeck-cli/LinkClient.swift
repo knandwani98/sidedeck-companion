@@ -76,6 +76,10 @@ enum LinkClient {
     }
 
     static func mute(host: String, forceDevelopmentKey: Bool) async throws {
+        try await press(buttonId: "mute", host: host, forceDevelopmentKey: forceDevelopmentKey)
+    }
+
+    static func press(buttonId: String, host: String, forceDevelopmentKey: Bool) async throws {
         let credentials: LinkCredentials
         if !forceDevelopmentKey, let saved = try loadSavedPairing() {
             credentials = LinkCredentials(
@@ -97,9 +101,46 @@ enum LinkClient {
 
         try await session.send(
             Message(
-                id: "cli-mute",
+                id: "cli-press",
                 type: .press,
-                payload: .press(PressPayload(buttonId: "mute"))
+                payload: .press(PressPayload(buttonId: buttonId))
+            )
+        )
+        let result = try await session.receive(until: .result)
+        print(result.summary)
+        let state = try await session.receive(until: .state)
+        print(state.summary)
+        session.close()
+    }
+
+    static func setValue(control: String, value: Double, host: String, forceDevelopmentKey: Bool) async throws {
+        guard let kind = ControlKind(rawValue: control) else {
+            throw CLIError.unknownControl(control)
+        }
+        let credentials: LinkCredentials
+        if !forceDevelopmentKey, let saved = try loadSavedPairing() {
+            credentials = LinkCredentials(
+                host: host,
+                port: saved.port,
+                identity: saved.keyId,
+                psk: saved.key
+            )
+            print("Using saved pairing key \(saved.keyId)")
+        } else {
+            credentials = developmentCredentials(host: host)
+            print("Using development key")
+        }
+
+        let session = try await connect(credentials)
+        try await session.sendHello()
+        let welcome = try await session.receive(until: .welcome)
+        print("Connected to \(welcome.summary)")
+
+        try await session.send(
+            Message(
+                id: "cli-set",
+                type: .setValue,
+                payload: .setValue(SetValuePayload(control: kind, value: value))
             )
         )
         let result = try await session.receive(until: .result)
@@ -153,11 +194,14 @@ enum LinkClient {
 
 enum CLIError: Error, CustomStringConvertible {
     case missingPairingOffer(String)
+    case unknownControl(String)
 
     var description: String {
         switch self {
         case .missingPairingOffer(let path):
             return "No active pairing code at \(path). Open Pair in SideDeck Companion first."
+        case .unknownControl(let control):
+            return "Unknown control \(control). Use volume or brightness."
         }
     }
 }
@@ -281,7 +325,7 @@ private final class LinkSession: @unchecked Sendable {
         case .welcome(let payload):
             return "welcome from \(payload.macName), volume \(payload.capabilities.volume), brightness \(payload.capabilities.brightness)"
         case .result(let payload):
-            return payload.success ? "mute result: success" : "mute result: \(payload.errorCode ?? "failed")"
+            return payload.success ? "result: success" : "result: \(payload.errorCode ?? "failed")"
         case .state(let payload):
             return "state volume=\(payload.volume) mute=\(payload.mute) brightness=\(payload.brightness)"
         case .error(let payload):

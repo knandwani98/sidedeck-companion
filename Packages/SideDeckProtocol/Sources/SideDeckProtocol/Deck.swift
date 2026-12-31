@@ -34,12 +34,33 @@ public struct DeckPage: Codable, Equatable, Sendable {
     }
 }
 
+public struct DeckButtonAppearance: Codable, Equatable, Sendable {
+    public var label: String?
+    public var icon: DeckIcon
+    public var color: String
+    public var opacity: Double
+
+    public init(
+        label: String? = nil,
+        icon: DeckIcon,
+        color: String,
+        opacity: Double = 1
+    ) {
+        self.label = label
+        self.icon = icon
+        self.color = color
+        self.opacity = min(1, max(0, opacity))
+    }
+}
+
 public struct DeckButton: Codable, Equatable, Sendable {
     public var id: String
     public var slot: Int
     public var label: String
     public var icon: DeckIcon
     public var color: String
+    public var opacity: Double?
+    public var onAppearance: DeckButtonAppearance?
     public var actions: [DeckAction]
 
     public init(
@@ -48,14 +69,26 @@ public struct DeckButton: Codable, Equatable, Sendable {
         label: String,
         icon: DeckIcon,
         color: String,
-        actions: [DeckAction]
+        actions: [DeckAction],
+        opacity: Double? = nil,
+        onAppearance: DeckButtonAppearance? = nil
     ) {
         self.id = id
         self.slot = slot
         self.label = label
         self.icon = icon
         self.color = color
+        self.opacity = opacity
+        self.onAppearance = onAppearance
         self.actions = actions
+    }
+
+    public var usesMuteState: Bool {
+        actions.contains { $0.type == "toggleMute" || $0.type == "setMute" }
+    }
+
+    public var resolvedOpacity: Double {
+        min(1, max(0, opacity ?? 1))
     }
 }
 
@@ -76,6 +109,11 @@ public struct DeckAction: Codable, Equatable, Sendable {
     public var shortcutName: String?
     public var value: Double?
     public var delayMs: Int?
+    public var keyCode: UInt16?
+    public var command: Bool?
+    public var shift: Bool?
+    public var option: Bool?
+    public var control: Bool?
 
     public init(
         type: String,
@@ -83,7 +121,12 @@ public struct DeckAction: Codable, Equatable, Sendable {
         url: String? = nil,
         shortcutName: String? = nil,
         value: Double? = nil,
-        delayMs: Int? = nil
+        delayMs: Int? = nil,
+        keyCode: UInt16? = nil,
+        command: Bool? = nil,
+        shift: Bool? = nil,
+        option: Bool? = nil,
+        control: Bool? = nil
     ) {
         self.type = type
         self.bundleId = bundleId
@@ -91,6 +134,11 @@ public struct DeckAction: Codable, Equatable, Sendable {
         self.shortcutName = shortcutName
         self.value = value
         self.delayMs = delayMs
+        self.keyCode = keyCode
+        self.command = command
+        self.shift = shift
+        self.option = option
+        self.control = control
     }
 }
 
@@ -121,13 +169,28 @@ public struct ClientButton: Codable, Equatable, Sendable {
     public var label: String
     public var icon: DeckIcon
     public var color: String
+    public var opacity: Double?
+    public var onAppearance: DeckButtonAppearance?
+    public var activeWhen: String?
 
-    public init(id: String, slot: Int, label: String, icon: DeckIcon, color: String) {
+    public init(
+        id: String,
+        slot: Int,
+        label: String,
+        icon: DeckIcon,
+        color: String,
+        opacity: Double? = nil,
+        onAppearance: DeckButtonAppearance? = nil,
+        activeWhen: String? = nil
+    ) {
         self.id = id
         self.slot = slot
         self.label = label
         self.icon = icon
         self.color = color
+        self.opacity = opacity
+        self.onAppearance = onAppearance
+        self.activeWhen = activeWhen
     }
 }
 
@@ -167,7 +230,10 @@ public enum DeckLoader {
                         slot: $0.slot,
                         label: $0.label,
                         icon: $0.icon,
-                        color: $0.color
+                        color: $0.color,
+                        opacity: $0.resolvedOpacity,
+                        onAppearance: $0.onAppearance,
+                        activeWhen: $0.onAppearance == nil ? nil : ($0.usesMuteState ? "mute" : "toggle")
                     )
                 }
             )

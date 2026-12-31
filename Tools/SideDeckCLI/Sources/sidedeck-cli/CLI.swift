@@ -20,7 +20,26 @@ struct SideDeckCLI {
                 let rest = Array(args.dropFirst())
                 let forceDevelopmentKey = rest.contains("--dev")
                 let host = rest.first(where: { $0 != "--dev" }) ?? "127.0.0.1"
-                try await LinkClient.mute(host: host, forceDevelopmentKey: forceDevelopmentKey)
+                try await LinkClient.press(buttonId: "mute", host: host, forceDevelopmentKey: forceDevelopmentKey)
+            case "set":
+                let rest = Array(args.dropFirst())
+                let forceDevelopmentKey = rest.contains("--dev")
+                let values = rest.filter { $0 != "--dev" }
+                guard values.count >= 2, let amount = Double(values[1]) else {
+                    fputs("Usage: sidedeck-cli set <volume|brightness> <0-1> [--dev]\n", stderr)
+                    Foundation.exit(1)
+                }
+                try await LinkClient.setValue(control: values[0], value: amount, host: "127.0.0.1", forceDevelopmentKey: forceDevelopmentKey)
+            case "press":
+                let rest = Array(args.dropFirst())
+                let forceDevelopmentKey = rest.contains("--dev")
+                let values = rest.filter { $0 != "--dev" }
+                guard let buttonId = values.first else {
+                    fputs("Usage: sidedeck-cli press <buttonId> [host] [--dev]\n", stderr)
+                    Foundation.exit(1)
+                }
+                let host = values.dropFirst().first ?? "127.0.0.1"
+                try await LinkClient.press(buttonId: buttonId, host: host, forceDevelopmentKey: forceDevelopmentKey)
             case "help", "--help", "-h":
                 printHelp()
             default:
@@ -41,6 +60,9 @@ struct SideDeckCLI {
             sidedeck-cli pair [host]   Pair with the Mac using the current Pair window code
             sidedeck-cli mute [host]   Toggle mute with the saved pairing key, or the development key
             sidedeck-cli mute --dev    Toggle mute with the Debug development key
+            sidedeck-cli press <id>    Press a deck button by ID
+            sidedeck-cli set volume 0.4 --dev
+            sidedeck-cli set brightness 0.6 --dev
             sidedeck-cli help          Show this help
             """
         )

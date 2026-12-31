@@ -7,6 +7,7 @@ final class AppCompositionRoot {
     let menuBarViewModel: MenuBarViewModel
     let testActionsViewModel: TestActionsViewModel
     let pairingViewModel: PairingViewModel
+    let editorViewModel: EditorViewModel
     private let linkServer: LinkServer
 
     init(
@@ -26,12 +27,28 @@ final class AppCompositionRoot {
 
         let pairingSession = PairingSession()
         let completePairing = CompletePairing(store: store, session: pairingSession)
+        let deck = FileDeckRepository()
+        let executor = ActionExecutor(
+            toggleMute: ToggleMute(audio: audio),
+            setVolume: SetVolume(audio: audio),
+            setMuted: SetMuted(audio: audio),
+            setBrightness: SetBrightness(brightness: brightness),
+            openApplication: OpenApplication(opener: opener),
+            openWebsite: OpenWebsite(opener: opener),
+            postKeyboardShortcut: PostKeyboardShortcut(keyboard: keyboard),
+            runAppleShortcut: RunAppleShortcut(runner: shortcuts)
+        )
+        let router = ActionRouter(deck: deck, executor: executor)
+        let toggles = ButtonToggleStore()
+        let pressButton = PressButton(router: router, deck: deck, toggles: toggles)
         let linkServer = LinkServer(
             getAudioState: GetAudioState(audio: audio),
             setVolume: SetVolume(audio: audio),
-            toggleMute: ToggleMute(audio: audio),
             getBrightness: GetBrightness(brightness: brightness),
             setBrightness: SetBrightness(brightness: brightness),
+            observeAudioState: ObserveAudioState(audio: audio),
+            pressButton: pressButton,
+            deck: deck,
             store: store,
             pairingSession: pairingSession,
             completePairing: completePairing
@@ -64,6 +81,13 @@ final class AppCompositionRoot {
             }
         }
         linkServer.start()
+
+        self.editorViewModel = EditorViewModel(
+            loadDeck: LoadDeck(deck: deck),
+            saveDeck: SaveDeck(deck: deck),
+            runAppleShortcut: RunAppleShortcut(runner: shortcuts),
+            onSaved: { linkServer.publishDeck() }
+        )
 
         self.testActionsViewModel = TestActionsViewModel(
             getAudioState: GetAudioState(audio: audio),

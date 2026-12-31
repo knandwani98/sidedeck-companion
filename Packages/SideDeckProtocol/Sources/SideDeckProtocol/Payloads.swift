@@ -94,12 +94,20 @@ public struct StatePayload: Codable, Equatable, Sendable {
     public var mute: Bool
     public var brightness: Double
     public var runningButtons: [String]
+    public var activeButtons: [String]?
 
-    public init(volume: Double, mute: Bool, brightness: Double, runningButtons: [String]) {
+    public init(
+        volume: Double,
+        mute: Bool,
+        brightness: Double,
+        runningButtons: [String],
+        activeButtons: [String]? = nil
+    ) {
         self.volume = volume
         self.mute = mute
         self.brightness = brightness
         self.runningButtons = runningButtons
+        self.activeButtons = activeButtons
     }
 }
 
