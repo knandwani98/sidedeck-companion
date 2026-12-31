@@ -8,5 +8,5 @@ Shared SideDeck message types, JSON encoding, and 4-byte length framing.
 - Pairing QR payload: `{v, macId, keyId, key, port}` with a 32-byte key
 
 ```bash
-swift test --package-path packages/SideDeckProtocol
+swift test --package-path Packages/SideDeckProtocol
 ```

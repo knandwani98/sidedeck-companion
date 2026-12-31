@@ -1,6 +1,6 @@
-# Hard problems
+# Development notes
 
-Keep a short note for each hard problem: what failed, what you tried, and what you chose.
+Short notes on problems that came up while building SideDeck Companion: what failed, what you tried, and what you chose.
 
 ## Phase 0
 

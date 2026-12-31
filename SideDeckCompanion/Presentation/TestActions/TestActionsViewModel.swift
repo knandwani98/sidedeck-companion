@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 @Observable
-final class ActionSpikeViewModel {
+final class TestActionsViewModel {
     var volume: Float = 0
     var isMuted = false
     var canControlVolume = false

@@ -9,7 +9,7 @@ struct MenuBarView: View {
         Text(viewModel.statusText)
 
         Button("Test Actions…") {
-            openWindowAndActivate(id: AppWindowID.spike)
+            openWindowAndActivate(id: AppWindowID.testActions)
         }
 
         Button("Pair…") {

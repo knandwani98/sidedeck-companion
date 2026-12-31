@@ -1,7 +1,7 @@
 import SwiftUI
 
-struct ActionSpikeView: View {
-    @Bindable var viewModel: ActionSpikeViewModel
+struct TestActionsView: View {
+    @Bindable var viewModel: TestActionsViewModel
 
     var body: some View {
         Form {

@@ -11,7 +11,7 @@ let package = Package(
         .executable(name: "sidedeck-cli", targets: ["sidedeck-cli"])
     ],
     dependencies: [
-        .package(path: "../../packages/SideDeckProtocol")
+        .package(path: "../../Packages/SideDeckProtocol")
     ],
     targets: [
         .executableTarget(

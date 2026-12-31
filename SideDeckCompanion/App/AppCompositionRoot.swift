@@ -5,7 +5,7 @@ import AppKit
 @Observable
 final class AppCompositionRoot {
     let menuBarViewModel: MenuBarViewModel
-    let actionSpikeViewModel: ActionSpikeViewModel
+    let testActionsViewModel: TestActionsViewModel
     let pairingViewModel: PairingViewModel
     private let linkServer: LinkServer
 
@@ -65,7 +65,7 @@ final class AppCompositionRoot {
         }
         linkServer.start()
 
-        self.actionSpikeViewModel = ActionSpikeViewModel(
+        self.testActionsViewModel = TestActionsViewModel(
             getAudioState: GetAudioState(audio: audio),
             setVolume: SetVolume(audio: audio),
             setMuted: SetMuted(audio: audio),

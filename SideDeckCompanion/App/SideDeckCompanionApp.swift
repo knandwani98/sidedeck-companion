@@ -9,8 +9,8 @@ struct SideDeckCompanionApp: App {
             MenuBarView(viewModel: compositionRoot.menuBarViewModel)
         }
 
-        Window("Test Actions", id: AppWindowID.spike) {
-            ActionSpikeView(viewModel: compositionRoot.actionSpikeViewModel)
+        Window("Test Actions", id: AppWindowID.testActions) {
+            TestActionsView(viewModel: compositionRoot.testActionsViewModel)
         }
         .defaultSize(width: 460, height: 640)
 
@@ -27,7 +27,7 @@ struct SideDeckCompanionApp: App {
 }
 
 enum AppWindowID {
-    static let spike = "spike"
+    static let testActions = "testActions"
     static let pairing = "pairing"
     static let editor = "editor"
 }
