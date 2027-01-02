@@ -18,7 +18,7 @@ The iPhone and iPad app lives in the sibling `sidedeck` folder.
 
 The app name is **SideDeck Companion**. A grid icon appears in the menu bar. There is no Dock icon.
 
-To edit buttons, click the menu-bar icon, then **Open Editor**. Click a slot, set the name, icon, color, and action, then **Save**.
+To edit buttons, click the menu-bar icon, then **Open SideDeck**. Click a slot, set the name, icon, color, and action, or drag a button to another slot, then **Save**.
 
 ## Pair
 

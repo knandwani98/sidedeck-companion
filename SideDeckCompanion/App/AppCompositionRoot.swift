@@ -5,7 +5,6 @@ import AppKit
 @Observable
 final class AppCompositionRoot {
     let menuBarViewModel: MenuBarViewModel
-    let testActionsViewModel: TestActionsViewModel
     let pairingViewModel: PairingViewModel
     let editorViewModel: EditorViewModel
     private let linkServer: LinkServer
@@ -28,6 +27,7 @@ final class AppCompositionRoot {
         let pairingSession = PairingSession()
         let completePairing = CompletePairing(store: store, session: pairingSession)
         let deck = FileDeckRepository()
+        let systemActions = MacSystemActionRunner()
         let executor = ActionExecutor(
             toggleMute: ToggleMute(audio: audio),
             setVolume: SetVolume(audio: audio),
@@ -36,7 +36,8 @@ final class AppCompositionRoot {
             openApplication: OpenApplication(opener: opener),
             openWebsite: OpenWebsite(opener: opener),
             postKeyboardShortcut: PostKeyboardShortcut(keyboard: keyboard),
-            runAppleShortcut: RunAppleShortcut(runner: shortcuts)
+            runAppleShortcut: RunAppleShortcut(runner: shortcuts),
+            systemActions: systemActions
         )
         let router = ActionRouter(deck: deck, executor: executor)
         let toggles = ButtonToggleStore()
@@ -75,31 +76,41 @@ final class AppCompositionRoot {
             },
             onRemoveDevice: { keyId in linkServer.disconnect(keyId: keyId) }
         )
-        linkServer.onDevicesChanged = { [weak pairingViewModel = self.pairingViewModel] in
-            Task { @MainActor in
-                pairingViewModel?.refreshDevices()
-            }
-        }
-        linkServer.start()
-
         self.editorViewModel = EditorViewModel(
             loadDeck: LoadDeck(deck: deck),
             saveDeck: SaveDeck(deck: deck),
             runAppleShortcut: RunAppleShortcut(runner: shortcuts),
+            systemActions: systemActions,
             onSaved: { linkServer.publishDeck() }
         )
+        linkServer.onDevicesChanged = { [weak self] in
+            Task { @MainActor in
+                self?.pairingViewModel.refreshDevices()
+                self?.refreshMenuPairingState()
+            }
+        }
+        linkServer.onConnectionChanged = { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshMenuPairingState()
+            }
+        }
+        pairingViewModel.onDevicesChanged = { [weak self] in
+            self?.refreshMenuPairingState()
+        }
+        CompanionRuntime.shared.editorViewModel = editorViewModel
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        DispatchQueue.main.async { [weak self] in
+            CompanionRuntime.shared.showEditor()
+            self?.pairingViewModel.refreshDevices()
+            self?.refreshMenuPairingState()
+            self?.linkServer.start()
+        }
+    }
 
-        self.testActionsViewModel = TestActionsViewModel(
-            getAudioState: GetAudioState(audio: audio),
-            setVolume: SetVolume(audio: audio),
-            setMuted: SetMuted(audio: audio),
-            observeAudioState: ObserveAudioState(audio: audio),
-            getBrightness: GetBrightness(brightness: brightness),
-            setBrightness: SetBrightness(brightness: brightness),
-            openApplication: OpenApplication(opener: opener),
-            openWebsite: OpenWebsite(opener: opener),
-            postKeyboardShortcut: PostKeyboardShortcut(keyboard: keyboard),
-            runAppleShortcut: RunAppleShortcut(runner: shortcuts)
+    private func refreshMenuPairingState() {
+        menuBarViewModel.updatePairingState(
+            deviceCount: pairingViewModel.devices.count,
+            connected: linkServer.hasConnectedClient
         )
     }
 }

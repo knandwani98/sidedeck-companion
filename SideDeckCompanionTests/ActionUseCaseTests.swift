@@ -93,8 +93,6 @@ private final class FakeKeyboardPoster: KeyboardShortcutPosting, @unchecked Send
     }
 
     func isAccessibilityTrusted() -> Bool { trusted }
-    func promptForAccessibilityTrust() {}
-    func openAccessibilitySettings() {}
 
     func post(_ shortcut: KeyboardShortcut) throws {
         posted.append(shortcut)

@@ -5,18 +5,6 @@ struct PostKeyboardShortcut: Sendable {
         self.keyboard = keyboard
     }
 
-    func isAccessibilityTrusted() -> Bool {
-        keyboard.isAccessibilityTrusted()
-    }
-
-    func promptForAccessibilityTrust() {
-        keyboard.promptForAccessibilityTrust()
-    }
-
-    func openAccessibilitySettings() {
-        keyboard.openAccessibilitySettings()
-    }
-
     func execute(_ shortcut: KeyboardShortcut) throws {
         guard keyboard.isAccessibilityTrusted() else {
             throw ActionError.accessibilityRequired

@@ -23,31 +23,18 @@ extension DeckFile {
             profiles[0].pages[0].buttons.sort { $0.slot < $1.slot }
         }
     }
-}
 
-extension DeckAction {
-    static let editableTypes = [
-        "toggleMute",
-        "setVolume",
-        "setMute",
-        "setBrightness",
-        "openApp",
-        "openURL",
-        "keystroke",
-        "shortcut"
-    ]
-
-    var typeLabel: String {
-        switch type {
-        case "toggleMute": return "Toggle mute"
-        case "setVolume": return "Set volume"
-        case "setMute": return "Set mute"
-        case "setBrightness": return "Set brightness"
-        case "openApp": return "Open app"
-        case "openURL": return "Open website"
-        case "keystroke": return "Keyboard shortcut"
-        case "shortcut": return "Apple Shortcut"
-        default: return type
-        }
+    /// Moves the button in `source` to `destination`. If the destination is occupied, the two buttons swap.
+    @discardableResult
+    mutating func moveButton(from source: Int, to destination: Int) -> Bool {
+        guard source != destination else { return false }
+        guard (0..<DeckGrid.slotCount).contains(source),
+              (0..<DeckGrid.slotCount).contains(destination) else { return false }
+        guard let moving = button(at: source) else { return false }
+        let displaced = button(at: destination)
+        setButton(displaced, at: source)
+        setButton(moving, at: destination)
+        return true
     }
 }
+

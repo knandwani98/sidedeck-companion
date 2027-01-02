@@ -14,7 +14,7 @@ Presentation  -->  Domain  <--  Data
 | Layer | Folder | Responsibility |
 | --- | --- | --- |
 | App | `SideDeckCompanion/App` | Starts the menu-bar app, wires dependencies, starts the link server |
-| Presentation | `SideDeckCompanion/Presentation` | Menu bar, Test Actions window, pairing QR and device list, 5 × 3 Deck Editor |
+| Presentation | `SideDeckCompanion/Presentation` | Menu bar, pairing QR and device list, 5 × 3 Deck Editor |
 | Domain | `SideDeckCompanion/Domain` | Entities, use cases, ports, action router, and executors |
 | Data | `SideDeckCompanion/Data` | Core Audio, DisplayServices, NSWorkspace, CGEvent, Shortcuts, TLS link, Keychain |
 | Protocol | `Packages/SideDeckProtocol` | Shared messages, deck JSON, framing, and pairing QR payload |

@@ -1,128 +1,414 @@
+import AppKit
 import SideDeckProtocol
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct EditorView: View {
     @Bindable var viewModel: EditorViewModel
+    @State private var targetedSlot: Int?
+    @State private var appearanceSheet: AppearanceSheet?
+    @State private var logoDialogKind: LogoDialogKind = .icon
 
     var body: some View {
-        HSplitView {
-            grid
-                .frame(minWidth: 420)
-            inspector
-                .frame(minWidth: 340, maxHeight: .infinity)
+        HStack(spacing: 0) {
+            canvas
+                .frame(minWidth: 520, maxWidth: .infinity, maxHeight: .infinity)
+            if viewModel.inspectorVisible {
+                Divider().overlay(CompanionTheme.hairline)
+                library
+                    .frame(width: 300)
+            }
         }
-        .padding(20)
-        .frame(minWidth: 860, minHeight: 720)
+        .background(CompanionTheme.canvas)
+        .preferredColorScheme(.dark)
+        .frame(minWidth: viewModel.inspectorVisible ? 980 : 560, minHeight: 720)
         .onAppear { viewModel.appear() }
+        .onDisappear { viewModel.stopRecordingShortcut() }
         .toolbar {
-            ToolbarItem(placement: .automatic) {
+            ToolbarItemGroup(placement: .automatic) {
+                Button(viewModel.inspectorVisible ? "Hide Library" : "Show Library") {
+                    viewModel.toggleInspector()
+                }
                 Button("Reload") { viewModel.reload() }
-            }
-            ToolbarItem(placement: .automatic) {
                 Button("Clear Slot", role: .destructive) { viewModel.clearSelectedSlot() }
-            }
-            ToolbarItem(placement: .automatic) {
                 Button("Save") { viewModel.save() }
                     .keyboardShortcut("s", modifiers: .command)
             }
         }
     }
 
-    private var grid: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Deck editor")
-                .font(.title2)
-            Text("Click a slot, set the button, then save. The phone updates after save.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var canvas: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                deckGrid
 
-            VStack(spacing: 10) {
-                ForEach(0..<DeckGrid.rows, id: \.self) { row in
-                    HStack(spacing: 10) {
-                        ForEach(0..<DeckGrid.columns, id: \.self) { column in
-                            let slot = row * DeckGrid.columns + column
-                            slotButton(slot)
-                        }
+                if viewModel.actionType == "openApp" {
+                    appPicker
+                } else if showsActionFields {
+                    actionFields
+                }
+
+                if viewModel.showsAppearance {
+                    appearanceSection
+                }
+            }
+            .padding(20)
+        }
+        .background(CompanionTheme.canvas)
+    }
+
+    private var deckGrid: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<DeckGrid.rows, id: \.self) { row in
+                HStack(spacing: 12) {
+                    ForEach(0..<DeckGrid.columns, id: \.self) { column in
+                        let slot = row * DeckGrid.columns + column
+                        slotButton(slot)
                     }
                 }
             }
-
-            Text(viewModel.statusMessage)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer()
         }
-        .padding(.trailing, 12)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 
     private func slotButton(_ slot: Int) -> some View {
         let button = viewModel.deck.button(at: slot)
         let selected = viewModel.selectedSlot == slot
-        return Button {
-            viewModel.select(slot: slot)
-        } label: {
-            ZStack {
-                if let button {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(hex: button.color))
-                    VStack(spacing: 8) {
-                        iconView(button.icon, size: 22)
-                            .foregroundStyle(.white)
-                        Text(button.label)
-                            .font(.caption)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.white)
-                    }
-                    .padding(8)
-                    .opacity(button.resolvedOpacity)
-                    if button.onAppearance != nil {
-                        VStack {
-                            HStack {
-                                Spacer()
-                                Text("2")
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 2)
-                                    .background(.black.opacity(0.35), in: Capsule())
-                                    .foregroundStyle(.white)
-                            }
-                            Spacer()
-                        }
-                        .padding(6)
-                    }
-                } else {
-                    VStack(spacing: 8) {
-                        Image(systemName: "plus")
-                            .font(.title2)
-                            .foregroundStyle(.secondary)
-                        Text("Empty")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+        let targeted = targetedSlot == slot
+        return slotFace(button: button, selected: selected, targeted: targeted)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .onTapGesture {
+                viewModel.select(slot: slot)
+            }
+            .modifier(SlotDragSource(slot: slot, enabled: button != nil) {
+                slotFace(button: button, selected: true, targeted: false)
+                    .frame(width: 92, height: 92)
+            })
+            .dropDestination(for: DeckEditorDrag.self) { items, _ in
+                targetedSlot = nil
+                guard let item = items.first else { return false }
+                switch item {
+                case .slot(let source):
+                    return viewModel.moveButton(from: source, to: slot)
+                case .action(let type):
+                    return viewModel.assignAction(type, to: slot)
+                }
+            } isTargeted: { hovering in
+                if hovering {
+                    targetedSlot = slot
+                } else if targetedSlot == slot {
+                    targetedSlot = nil
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 88, maxHeight: 88)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: selected ? 2 : 1)
+            .help(button == nil ? "Empty slot \(slot + 1)" : "Drag \(button?.label ?? "button") to another slot")
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(button.map { "Slot \(slot + 1), \($0.label)" } ?? "Slot \(slot + 1), empty")
+            .accessibilityHint(button == nil ? "Select this slot to add a button." : "Select this slot, or drag the button to another slot.")
+            .accessibilityAction {
+                viewModel.select(slot: slot)
+            }
+    }
+
+    private func slotFace(button: DeckButton?, selected: Bool, targeted: Bool) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(CompanionTheme.keyBezel)
+            if let button {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(hex: button.color))
+                    .padding(5)
+                VStack(spacing: 6) {
+                    iconView(button.icon, size: 22)
+                        .foregroundStyle(.white)
+                    Text(button.label)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                }
+                .padding(10)
+                .opacity(button.resolvedOpacity)
+                if button.onAppearance != nil {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Text("2")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(.black.opacity(0.35), in: Capsule())
+                                .foregroundStyle(.white)
+                        }
+                        Spacer()
+                    }
+                    .padding(8)
+                }
+            } else {
+                VStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.title3)
+                    Text("Empty")
+                        .font(.caption)
+                }
+                .foregroundStyle(CompanionTheme.secondaryText)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(
+                    targeted || selected ? CompanionTheme.accent : Color.white.opacity(0.08),
+                    lineWidth: targeted || selected ? 2 : 1
+                )
+        )
+        .scaleEffect(targeted ? 1.03 : 1)
+        .animation(.easeOut(duration: 0.12), value: targeted)
+    }
+
+    private var library: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            CompanionSearchField(placeholder: "Search", text: $viewModel.actionQuery)
+
+            categoryGrid
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(viewModel.visibleActions) { choice in
+                        libraryActionRow(choice)
+                    }
+                }
+                .padding(.bottom, 12)
+            }
+        }
+        .padding(14)
+        .background(CompanionTheme.sidebar)
+    }
+
+    private var categoryGrid: some View {
+        let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
+            categoryRow(title: "All Actions", icon: "square.grid.2x2", tint: "#8E8E93", selected: viewModel.selectedCategory == nil) {
+                viewModel.chooseCategory(nil)
+            }
+            ForEach(viewModel.visibleCategories) { category in
+                categoryRow(
+                    title: category.title,
+                    icon: category.icon,
+                    tint: category.tint,
+                    selected: viewModel.selectedCategory == category
+                ) {
+                    viewModel.chooseCategory(category)
+                }
+            }
+        }
+    }
+
+    private func categoryRow(title: String, icon: String, tint: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(hex: tint))
+                    .frame(width: 16)
+                Text(title)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? CompanionTheme.cardSelected : Color.clear)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }
 
-    private var inspector: some View {
-        Form {
-            Section("Button") {
-                Text("Slot \(viewModel.selectedSlot + 1)")
-                    .foregroundStyle(.secondary)
-                TextField("Name", text: nameBinding)
-                appearancePreview
+    private func libraryActionRow(_ choice: DeckActionChoice) -> some View {
+        CompanionCard(selected: viewModel.actionType == choice.type) {
+            HStack(spacing: 10) {
+                Image(systemName: choice.icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color(hex: choice.color))
+                    )
+                Text(choice.title)
+                    .foregroundStyle(.white)
+                Spacer()
             }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onTapGesture {
+            viewModel.chooseAction(choice)
+        }
+        .draggable(DeckEditorDrag.action(choice.type)) {
+            CompanionCard {
+                HStack(spacing: 10) {
+                    Image(systemName: choice.icon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color(hex: choice.color))
+                        )
+                    Text(choice.title)
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 220)
+            }
+        }
+        .help("Click to assign \(choice.title), or drag it onto a slot")
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(choice.title)
+        .accessibilityHint("Assign this action to the selected slot, or drag it onto a slot.")
+        .accessibilityAction {
+            viewModel.chooseAction(choice)
+        }
+    }
 
-            Section("Appearance") {
+    private var appPicker: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CompanionSearchField(placeholder: "Search", text: $viewModel.appQuery, focused: true)
+                .padding(10)
+            Divider().overlay(CompanionTheme.hairline)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(viewModel.filteredApps) { app in
+                        Button {
+                            viewModel.chooseApp(app)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                                    .resizable()
+                                    .frame(width: 22, height: 22)
+                                Text(app.name)
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                if viewModel.bundleId == app.bundleId {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(CompanionTheme.accent)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(viewModel.bundleId == app.bundleId ? CompanionTheme.cardSelected : Color.clear)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(minHeight: 220, maxHeight: 280)
+        }
+        .background(CompanionTheme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(CompanionTheme.hairline, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var actionFields: some View {
+        CompanionCard {
+            VStack(alignment: .leading, spacing: 10) {
+                switch viewModel.actionType {
+                case "setVolume":
+                    Slider(value: volumeBinding, in: 0...1)
+                    Text("Volume \(Int(viewModel.volume * 100))%")
+                        .foregroundStyle(CompanionTheme.secondaryText)
+                case "setMute":
+                    Toggle("Mute on", isOn: muteBinding)
+                case "setBrightness":
+                    Slider(value: brightnessBinding, in: 0...1)
+                    Text("Brightness \(Int(viewModel.brightness * 100))%")
+                        .foregroundStyle(CompanionTheme.secondaryText)
+                case "openURL":
+                    TextField("Website", text: urlBinding)
+                        .textFieldStyle(.plain)
+                        .padding(8)
+                        .background(CompanionTheme.searchFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                case "keystroke":
+                    Button(viewModel.isRecordingShortcut ? "Press keys… Esc to cancel" : "Record shortcut: \(viewModel.recordedShortcutLabel)") {
+                        if viewModel.isRecordingShortcut {
+                            viewModel.stopRecordingShortcut()
+                        } else {
+                            viewModel.startRecordingShortcut()
+                        }
+                    }
+                    .buttonStyle(CompanionPillButtonStyle())
+                    Text("Click the button, then press the physical keys.")
+                        .foregroundStyle(CompanionTheme.secondaryText)
+                case "shortcut":
+                    if viewModel.shortcutNames.isEmpty {
+                        TextField("Shortcut name", text: shortcutBinding)
+                            .textFieldStyle(.plain)
+                    } else {
+                        Picker("Shortcut", selection: shortcutBinding) {
+                            ForEach(viewModel.shortcutNames, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
+                        }
+                    }
+                case "selectWifi":
+                    if viewModel.wifiNetworks.isEmpty {
+                        Text("No Wi-Fi networks found. The button will open Wi-Fi settings.")
+                            .foregroundStyle(CompanionTheme.secondaryText)
+                    } else {
+                        Picker("Network", selection: shortcutBinding) {
+                            ForEach(viewModel.wifiNetworks, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
+                        }
+                    }
+                case "selectBluetooth":
+                    if viewModel.bluetoothDevices.isEmpty {
+                        Text("No paired Bluetooth devices found. The button will open Bluetooth settings.")
+                            .foregroundStyle(CompanionTheme.secondaryText)
+                    } else {
+                        Picker("Device", selection: shortcutBinding) {
+                            ForEach(viewModel.bluetoothDevices, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
+                        }
+                    }
+                case "openPlaylist":
+                    if viewModel.playlists.isEmpty {
+                        TextField("Playlist name", text: shortcutBinding)
+                            .textFieldStyle(.plain)
+                    } else {
+                        Picker("Playlist", selection: shortcutBinding) {
+                            ForEach(viewModel.playlists, id: \.self) { name in
+                                Text(name).tag(name)
+                            }
+                        }
+                    }
+                default:
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    private var appearanceSection: some View {
+        CompanionCard {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Appearance")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                if viewModel.showsAppearance {
+                    TextField("Name", text: nameBinding)
+                        .textFieldStyle(.plain)
+                        .padding(8)
+                        .background(CompanionTheme.searchFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
                 Toggle("Different look when on", isOn: twoStatesBinding)
                 if viewModel.usesTwoStates {
                     Picker("Editing", selection: $viewModel.editingOnState) {
@@ -131,150 +417,173 @@ struct EditorView: View {
                     }
                     .pickerStyle(.segmented)
                     TextField(viewModel.editingOnState ? "Name when on" : "Name", text: editingNameBinding)
+                        .textFieldStyle(.plain)
+                        .padding(8)
+                        .background(CompanionTheme.searchFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
-                Picker("Icon", selection: iconSourceBinding) {
-                    ForEach(EditorIconSource.allCases) { source in
-                        Text(source.title).tag(source)
-                    }
+                appearanceRow(
+                    title: "Logo",
+                    detail: viewModel.previewIcon.kind == "image" ? "Custom image" : "Icon",
+                    buttonTitle: "Change Logo"
+                ) {
+                    logoDialogKind = viewModel.previewIcon.kind == "image" || viewModel.previewIcon.kind == "avatar" ? .image : .icon
+                    appearanceSheet = .logo
+                } preview: {
+                    iconView(viewModel.previewIcon, size: 18)
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(CompanionTheme.searchFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
-                .pickerStyle(.segmented)
 
-                iconControls
-
-                ColorPicker("Background", selection: backgroundBinding, supportsOpacity: false)
-                HStack {
-                    Text("Opacity")
-                    Slider(value: opacityBinding, in: 0.1...1)
-                    Text("\(Int(viewModel.previewOpacity * 100))%")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, alignment: .trailing)
+                appearanceRow(
+                    title: "Background",
+                    detail: "Color",
+                    buttonTitle: "Change Background"
+                ) {
+                    appearanceSheet = .background
+                } preview: {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(viewModel.previewColor)
+                        .frame(width: 28, height: 28)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                        )
                 }
-            }
 
-            Section("Action") {
-                Picker("Does", selection: actionTypeBinding) {
-                    ForEach(DeckAction.editableTypes, id: \.self) { type in
-                        Text(DeckAction(type: type).typeLabel).tag(type)
-                    }
+                appearanceRow(
+                    title: "Opacity",
+                    detail: "\(Int(viewModel.previewOpacity * 100))%",
+                    buttonTitle: "Change Opacity"
+                ) {
+                    appearanceSheet = .opacity
+                } preview: {
+                    Text("\(Int(viewModel.previewOpacity * 100))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(CompanionTheme.searchFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
-                actionFields
             }
         }
-        .formStyle(.grouped)
+        .sheet(item: $appearanceSheet) { sheet in
+            appearanceDialog(sheet)
+        }
     }
 
-    private var appearancePreview: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(viewModel.previewColor)
-                iconView(viewModel.previewIcon, size: 28)
+    private func appearanceRow<Preview: View>(
+        title: String,
+        detail: String,
+        buttonTitle: String,
+        action: @escaping () -> Void,
+        @ViewBuilder preview: () -> Preview
+    ) -> some View {
+        HStack(spacing: 10) {
+            preview()
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
                     .foregroundStyle(.white)
-                    .opacity(viewModel.previewOpacity)
-            }
-            .frame(width: 72, height: 72)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Icon background")
-                    .font(.headline)
-                Text(viewModel.previewLabel)
-                    .foregroundStyle(.secondary)
-                Text(viewModel.usesTwoStates ? (viewModel.editingOnState ? "On state" : "Off state") : "Default look")
+                Text(detail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(CompanionTheme.secondaryText)
             }
             Spacer()
+            Button(buttonTitle) { action() }
+                .buttonStyle(CompanionPillButtonStyle())
         }
-        .padding(.vertical, 4)
     }
 
     @ViewBuilder
-    private var iconControls: some View {
-        switch viewModel.iconSource {
-        case .symbol:
-            TextField("Search icons", text: $viewModel.iconQuery)
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
-                    ForEach(viewModel.filteredIcons, id: \.self) { icon in
-                        Button {
-                            viewModel.chooseSymbol(icon)
-                        } label: {
-                            Image(systemName: icon)
-                                .font(.body)
-                                .frame(maxWidth: .infinity, minHeight: 28)
-                                .padding(4)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .fill(currentSymbol == icon ? Color.accentColor.opacity(0.22) : Color.clear)
-                                )
+    private func appearanceDialog(_ sheet: AppearanceSheet) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(sheet.title)
+                .font(.headline)
+                .foregroundStyle(.white)
+            switch sheet {
+            case .logo:
+                logoDialog
+            case .background:
+                ColorPicker("Background", selection: backgroundBinding, supportsOpacity: false)
+                    .foregroundStyle(.white)
+            case .opacity:
+                HStack {
+                    Slider(value: opacityBinding, in: 0.1...1)
+                    Text("\(Int(viewModel.previewOpacity * 100))%")
+                        .foregroundStyle(CompanionTheme.secondaryText)
+                        .frame(width: 44, alignment: .trailing)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Done") { appearanceSheet = nil }
+                    .buttonStyle(CompanionPillButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 360, minHeight: sheet == .logo ? 420 : 160)
+        .background(CompanionTheme.sidebar)
+        .preferredColorScheme(.dark)
+    }
+
+    private var logoDialog: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Logo", selection: $logoDialogKind) {
+                Text("Icon").tag(LogoDialogKind.icon)
+                Text("Image").tag(LogoDialogKind.image)
+            }
+            .pickerStyle(.segmented)
+
+            if logoDialogKind == .icon {
+                CompanionSearchField(placeholder: "Search icons", text: $viewModel.iconQuery)
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
+                        ForEach(viewModel.filteredIcons, id: \.self) { icon in
+                            Button {
+                                viewModel.chooseSymbol(icon)
+                            } label: {
+                                Image(systemName: icon)
+                                    .font(.body)
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, minHeight: 28)
+                                    .padding(4)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .fill(currentSymbol == icon ? CompanionTheme.accent.opacity(0.28) : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .help(icon)
                         }
-                        .buttonStyle(.plain)
-                        .help(icon)
                     }
                 }
-            }
-            .frame(minHeight: 108, maxHeight: 132)
-        case .image:
-            Button("Choose image or logo…") { viewModel.chooseImage() }
-            if viewModel.previewIcon.kind == "image" {
-                Text("Custom image selected.")
-                    .foregroundStyle(.secondary)
-            }
-        case .app:
-            Picker("App", selection: bundleIdBinding) {
-                ForEach(viewModel.apps) { app in
-                    Text(app.name).tag(app.bundleId)
+                .frame(minHeight: 220, maxHeight: 260)
+            } else {
+                HStack(spacing: 12) {
+                    iconView(viewModel.previewIcon, size: 28)
+                        .foregroundStyle(.white)
+                        .frame(width: 56, height: 56)
+                        .background(CompanionTheme.searchFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Choose an icon or image from this Mac.")
+                            .foregroundStyle(CompanionTheme.secondaryText)
+                        Button("Choose Image…") { viewModel.chooseImage() }
+                            .buttonStyle(CompanionPillButtonStyle(prominent: true))
+                    }
+                    Spacer()
                 }
             }
-            Button("Use this app icon") { viewModel.useAppIcon() }
         }
     }
 
-    @ViewBuilder
-    private var actionFields: some View {
+    private var showsActionFields: Bool {
         switch viewModel.actionType {
-        case "setVolume":
-            Slider(value: volumeBinding, in: 0...1)
-            Text("Volume \(Int(viewModel.volume * 100))%")
-                .foregroundStyle(.secondary)
-        case "setMute":
-            Toggle("Mute on", isOn: muteBinding)
-        case "setBrightness":
-            Slider(value: brightnessBinding, in: 0...1)
-            Text("Brightness \(Int(viewModel.brightness * 100))%")
-                .foregroundStyle(.secondary)
-        case "openApp":
-            Picker("App", selection: bundleIdBinding) {
-                ForEach(viewModel.apps) { app in
-                    Text(app.name).tag(app.bundleId)
-                }
-            }
-            TextField("Bundle ID", text: bundleIdBinding)
-        case "openURL":
-            TextField("Website", text: urlBinding)
-        case "keystroke":
-            Picker("Key", selection: keyCodeBinding) {
-                ForEach(viewModel.keys) { key in
-                    Text(key.name).tag(key.keyCode)
-                }
-            }
-            Toggle("Command", isOn: commandBinding)
-            Toggle("Shift", isOn: shiftBinding)
-            Toggle("Option", isOn: optionBinding)
-            Toggle("Control", isOn: controlBinding)
-        case "shortcut":
-            if viewModel.shortcutNames.isEmpty {
-                TextField("Shortcut name", text: shortcutBinding)
-            } else {
-                Picker("Shortcut", selection: shortcutBinding) {
-                    ForEach(viewModel.shortcutNames, id: \.self) { name in
-                        Text(name).tag(name)
-                    }
-                }
-            }
+        case "setVolume", "setMute", "setBrightness", "openURL", "keystroke",
+             "shortcut", "selectWifi", "selectBluetooth", "openPlaylist":
+            return true
         default:
-            Text("Toggles Mac mute.")
-                .foregroundStyle(.secondary)
+            return false
         }
     }
 
@@ -290,9 +599,13 @@ struct EditorView: View {
                 .scaledToFit()
                 .frame(width: size + 8, height: size + 8)
         } else {
-            Image(systemName: icon.ref.isEmpty ? "square.grid.3x3.fill" : icon.ref)
+            Image(systemName: safeSymbol(icon.ref))
                 .font(.system(size: size))
         }
+    }
+
+    private func safeSymbol(_ name: String) -> String {
+        name.isEmpty ? "square.grid.3x3.fill" : name
     }
 
     private var nameBinding: Binding<String> {
@@ -326,13 +639,6 @@ struct EditorView: View {
         )
     }
 
-    private var iconSourceBinding: Binding<EditorIconSource> {
-        Binding(
-            get: { viewModel.iconSource },
-            set: { viewModel.iconSource = $0 }
-        )
-    }
-
     private var backgroundBinding: Binding<Color> {
         Binding(
             get: { viewModel.previewColor },
@@ -361,30 +667,12 @@ struct EditorView: View {
         )
     }
 
-    private var actionTypeBinding: Binding<String> {
-        Binding(
-            get: { viewModel.actionType },
-            set: {
-                viewModel.actionType = $0
-                if $0 == "toggleMute" || $0 == "setMute" {
-                    viewModel.setUsesTwoStates(true)
-                } else {
-                    viewModel.applyLiveEdits()
-                }
-            }
-        )
-    }
-
-    private var bundleIdBinding: Binding<String> {
-        Binding(get: { viewModel.bundleId }, set: { viewModel.bundleId = $0; viewModel.applyLiveEdits() })
+    private var shortcutBinding: Binding<String> {
+        Binding(get: { viewModel.shortcutName }, set: { viewModel.shortcutName = $0; viewModel.applyLiveEdits() })
     }
 
     private var urlBinding: Binding<String> {
         Binding(get: { viewModel.url }, set: { viewModel.url = $0; viewModel.applyLiveEdits() })
-    }
-
-    private var shortcutBinding: Binding<String> {
-        Binding(get: { viewModel.shortcutName }, set: { viewModel.shortcutName = $0; viewModel.applyLiveEdits() })
     }
 
     private var volumeBinding: Binding<Double> {
@@ -398,24 +686,48 @@ struct EditorView: View {
     private var muteBinding: Binding<Bool> {
         Binding(get: { viewModel.muteOn }, set: { viewModel.muteOn = $0; viewModel.applyLiveEdits() })
     }
+}
 
-    private var keyCodeBinding: Binding<UInt16> {
-        Binding(get: { viewModel.keyCode }, set: { viewModel.keyCode = $0; viewModel.applyLiveEdits() })
+private enum AppearanceSheet: String, Identifiable {
+    case logo
+    case background
+    case opacity
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .logo: return "Change Logo"
+        case .background: return "Background"
+        case .opacity: return "Opacity"
+        }
     }
+}
 
-    private var commandBinding: Binding<Bool> {
-        Binding(get: { viewModel.command }, set: { viewModel.command = $0; viewModel.applyLiveEdits() })
+private enum LogoDialogKind: String, Hashable {
+    case icon
+    case image
+}
+
+private enum DeckEditorDrag: Codable, Hashable, Transferable {
+    case slot(Int)
+    case action(String)
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json)
     }
+}
 
-    private var shiftBinding: Binding<Bool> {
-        Binding(get: { viewModel.shift }, set: { viewModel.shift = $0; viewModel.applyLiveEdits() })
-    }
+private struct SlotDragSource<Preview: View>: ViewModifier {
+    let slot: Int
+    let enabled: Bool
+    @ViewBuilder var preview: () -> Preview
 
-    private var optionBinding: Binding<Bool> {
-        Binding(get: { viewModel.option }, set: { viewModel.option = $0; viewModel.applyLiveEdits() })
-    }
-
-    private var controlBinding: Binding<Bool> {
-        Binding(get: { viewModel.control }, set: { viewModel.control = $0; viewModel.applyLiveEdits() })
+    func body(content: Content) -> some View {
+        if enabled {
+            content.draggable(DeckEditorDrag.slot(slot), preview: preview)
+        } else {
+            content
+        }
     }
 }

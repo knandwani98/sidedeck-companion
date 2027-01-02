@@ -17,6 +17,7 @@ final class PairingViewModel {
     private let onOfferStarted: (PairingOffer) -> Void
     private let onOfferCleared: () -> Void
     private let onRemoveDevice: (String) -> Void
+    var onDevicesChanged: () -> Void = {}
     private var timer: Timer?
     private var hadOffer = false
 
@@ -73,6 +74,7 @@ final class PairingViewModel {
             try removeDevice.execute(keyId: device.keyId)
             onRemoveDevice(device.keyId)
             refreshDevices()
+            onDevicesChanged()
             statusMessage = "Removed \(device.name)."
         } catch {
             statusMessage = error.localizedDescription
@@ -82,6 +84,7 @@ final class PairingViewModel {
     func refreshDevices() {
         devices = (try? listDevices.execute()) ?? []
         syncOffer()
+        onDevicesChanged()
     }
 
     private func syncOffer() {

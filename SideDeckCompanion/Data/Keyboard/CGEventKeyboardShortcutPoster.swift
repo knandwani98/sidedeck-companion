@@ -1,27 +1,9 @@
-import AppKit
 import ApplicationServices
 import Foundation
 
 final class CGEventKeyboardShortcutPoster: KeyboardShortcutPosting, @unchecked Sendable {
     func isAccessibilityTrusted() -> Bool {
         AXIsProcessTrusted()
-    }
-
-    func promptForAccessibilityTrust() {
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-    }
-
-    func openAccessibilitySettings() {
-        let candidates = [
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
-        ]
-        for candidate in candidates {
-            if let url = URL(string: candidate), NSWorkspace.shared.open(url) {
-                return
-            }
-        }
     }
 
     func post(_ shortcut: KeyboardShortcut) throws {

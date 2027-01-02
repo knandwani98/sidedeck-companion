@@ -1,3 +1,5 @@
+import AppKit
+import ApplicationServices
 import Foundation
 import Network
 import Security
@@ -7,6 +9,7 @@ import SideDeckProtocol
 final class LinkServer: @unchecked Sendable {
     var onStatusChange: (@Sendable (String) -> Void)?
     var onDevicesChanged: (@Sendable () -> Void)?
+    var onConnectionChanged: (@Sendable (Bool) -> Void)?
 
     private let queue = DispatchQueue(label: "app.sidedeck.companion.link")
     private let getAudioState: GetAudioState
@@ -24,6 +27,11 @@ final class LinkServer: @unchecked Sendable {
     private var buffer = FrameBuffer()
     private var didReceiveHello = false
     private var connectedKeyId: String?
+    private var clientConnected = false
+
+    var hasConnectedClient: Bool {
+        queue.sync { clientConnected }
+    }
     private var clientIsPro = false
     private var stateTask: Task<Void, Never>?
 
@@ -71,6 +79,8 @@ final class LinkServer: @unchecked Sendable {
                 self.connection?.cancel()
                 self.connection = nil
                 self.connectedKeyId = nil
+                self.clientConnected = false
+                self.onConnectionChanged?(false)
             }
             self.restartLocked()
         }
@@ -80,11 +90,12 @@ final class LinkServer: @unchecked Sendable {
         queue.async { [weak self] in
             guard let self, let connection = self.connection, self.didReceiveHello else { return }
             guard let deckFile = try? self.deck.load() else { return }
+            let prepared = EditorImage.refreshedAppIcons(in: deckFile)
             self.send(
                 Message(
                     id: UUID().uuidString,
                     type: .deck,
-                    payload: .deck(DeckLoader.clientDeck(from: deckFile, isPro: self.clientIsPro))
+                    payload: .deck(DeckLoader.clientDeck(from: prepared, isPro: self.clientIsPro))
                 ),
                 on: connection
             )
@@ -183,6 +194,11 @@ final class LinkServer: @unchecked Sendable {
                 self.publish("Client error: \(error.localizedDescription)")
             case .cancelled:
                 if self.connection === newConnection {
+                    self.connection = nil
+                    self.didReceiveHello = false
+                    self.connectedKeyId = nil
+                    self.clientConnected = false
+                    self.onConnectionChanged?(false)
                     self.publish("Advertising on port \(DevelopmentLinkKey.port)")
                 }
             default:
@@ -290,6 +306,8 @@ final class LinkServer: @unchecked Sendable {
             } else {
                 publish("Connected: \(payload.deviceId)")
             }
+            clientConnected = true
+            onConnectionChanged?(true)
             let audio = try? getAudioState.execute()
             let brightness = try? getBrightness.execute()
             let deckFile = try? deck.load()
@@ -303,7 +321,7 @@ final class LinkServer: @unchecked Sendable {
                             capabilities: Capabilities(
                                 volume: audio?.canControlVolume ?? false,
                                 brightness: brightness?.isAvailable ?? false,
-                                accessibility: true
+                                accessibility: AXIsProcessTrusted()
                             ),
                             deckRevision: deckFile?.revision ?? 0
                         )
@@ -312,11 +330,12 @@ final class LinkServer: @unchecked Sendable {
                 on: connection
             )
             if let deckFile {
+                let prepared = EditorImage.refreshedAppIcons(in: deckFile)
                 send(
                     Message(
                         id: message.id,
                         type: .deck,
-                        payload: .deck(DeckLoader.clientDeck(from: deckFile, isPro: payload.isPro))
+                        payload: .deck(DeckLoader.clientDeck(from: prepared, isPro: payload.isPro))
                     ),
                     on: connection
                 )

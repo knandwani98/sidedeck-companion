@@ -8,16 +8,14 @@ struct MenuBarView: View {
     var body: some View {
         Text(viewModel.statusText)
 
-        Button("Test Actions…") {
-            openWindowAndActivate(id: AppWindowID.testActions)
+        if viewModel.showsScanQR {
+            Button("Scan QR") {
+                openWindowAndActivate(id: AppWindowID.pairing)
+            }
         }
 
-        Button("Pair…") {
-            openWindowAndActivate(id: AppWindowID.pairing)
-        }
-
-        Button("Open Editor") {
-            openWindowAndActivate(id: AppWindowID.editor)
+        Button("Open SideDeck") {
+            CompanionRuntime.shared.showEditor()
         }
 
         Divider()

@@ -8,12 +8,7 @@ struct EditorAppChoice: Identifiable, Hashable {
     var id: String { bundleId }
     var name: String
     var bundleId: String
-}
-
-struct EditorKeyChoice: Identifiable, Hashable {
-    var id: UInt16 { keyCode }
-    var name: String
-    var keyCode: UInt16
+    var path: String
 }
 
 enum EditorIconSource: String, CaseIterable, Identifiable {
@@ -37,11 +32,12 @@ enum EditorIconSource: String, CaseIterable, Identifiable {
 final class EditorViewModel {
     var deck: DeckFile = DefaultDeck.make()
     var selectedSlot = 0
+    var inspectorVisible = true
     var label = ""
     var color = Color(hex: "#2F6FED")
     var opacity = 1.0
     var iconKind = "symbol"
-    var iconRef = "square.grid.3x3.fill"
+    var iconRef = "app.fill"
     var iconSource: EditorIconSource = .symbol
     var iconQuery = ""
     var usesTwoStates = false
@@ -51,7 +47,10 @@ final class EditorViewModel {
     var onOpacity = 1.0
     var onIconKind = "symbol"
     var onIconRef = "square.grid.3x3.fill"
-    var actionType = "toggleMute"
+    var actionType = "openApp"
+    var actionQuery = ""
+    var appQuery = ""
+    var selectedCategory: DeckActionCategory? = nil
     var bundleId = "com.apple.TextEdit"
     var url = "https://apple.com"
     var shortcutName = ""
@@ -63,9 +62,13 @@ final class EditorViewModel {
     var shift = false
     var option = false
     var control = false
+    var isRecordingShortcut = false
     var shortcutNames: [String] = []
+    var wifiNetworks: [String] = []
+    var bluetoothDevices: [String] = []
+    var playlists: [String] = []
     var apps: [EditorAppChoice] = []
-    var statusMessage = "Click a slot to edit that button."
+    var statusMessage = "Click a slot to edit that button, or drag a button to another slot."
     var isDirty = false
 
     let icons = [
@@ -77,51 +80,34 @@ final class EditorViewModel {
         "safari", "globe", "link", "envelope.fill", "message.fill",
         "person.crop.square", "person.fill", "person.2.fill", "video.fill", "phone.fill",
         "keyboard", "command", "option", "escape",
-        "play.fill", "pause.fill", "stop.fill", "backward.fill", "forward.fill", "shuffle", "repeat",
+        "play.fill", "pause.fill", "playpause.fill", "stop.fill", "backward.fill", "forward.fill",
         "app.fill", "square.grid.3x3.fill", "plus.app.fill",
         "bolt.fill", "star.fill", "heart.fill", "flag.fill", "bookmark.fill",
-        "house.fill", "lightswitch.on.fill", "fan.fill", "thermometer.medium",
-        "wifi", "antenna.radiowaves.left.and.right", "lock.fill", "lock.open.fill",
-        "gearshape.fill", "slider.horizontal.3", "switch.2",
-        "camera.fill", "photo.fill", "film.fill",
-        "calendar", "clock.fill", "timer", "alarm.fill",
-        "checkmark.circle.fill", "xmark.circle.fill", "exclamationmark.triangle.fill",
-        "magnifyingglass", "bell.fill", "bell.slash.fill",
-        "cart.fill", "creditcard.fill", "bag.fill",
-        "map.fill", "location.fill", "car.fill",
-        "gamecontroller.fill", "tv.fill", "music.note",
-        "terminal.fill", "chevron.left.forwardslash.chevron.right",
-        "hand.raised.fill", "eye.fill", "eye.slash.fill"
-    ]
-
-    let keys: [EditorKeyChoice] = [
-        EditorKeyChoice(name: "F13", keyCode: 105),
-        EditorKeyChoice(name: "Return", keyCode: 36),
-        EditorKeyChoice(name: "Space", keyCode: 49),
-        EditorKeyChoice(name: "Escape", keyCode: 53),
-        EditorKeyChoice(name: "Tab", keyCode: 48),
-        EditorKeyChoice(name: "Delete", keyCode: 51),
-        EditorKeyChoice(name: "Left", keyCode: 123),
-        EditorKeyChoice(name: "Right", keyCode: 124),
-        EditorKeyChoice(name: "Down", keyCode: 125),
-        EditorKeyChoice(name: "Up", keyCode: 126)
+        "house.fill", "wifi", "lock.fill", "gearshape.fill", "switch.2",
+        "camera.fill", "photo.fill", "film.fill", "camera.viewfinder",
+        "calendar", "clock.fill", "magnifyingglass", "bell.fill",
+        "music.note", "music.note.list", "power", "rectangle.3.group"
     ]
 
     private let loadDeck: LoadDeck
     private let saveDeck: SaveDeck
     private let runAppleShortcut: RunAppleShortcut
+    private let systemActions: any SystemActionRunning
     private let onSaved: () -> Void
     private var isSelecting = false
+    private var keyMonitor: Any?
 
     init(
         loadDeck: LoadDeck,
         saveDeck: SaveDeck,
         runAppleShortcut: RunAppleShortcut,
+        systemActions: any SystemActionRunning,
         onSaved: @escaping () -> Void
     ) {
         self.loadDeck = loadDeck
         self.saveDeck = saveDeck
         self.runAppleShortcut = runAppleShortcut
+        self.systemActions = systemActions
         self.onSaved = onSaved
     }
 
@@ -129,10 +115,39 @@ final class EditorViewModel {
         deck.button(at: selectedSlot)
     }
 
+    var showsAppearance: Bool {
+        guard !actionType.isEmpty else { return false }
+        return !DeckActionCatalog.hidesAppearance(for: actionType)
+    }
+
     var filteredIcons: [String] {
         let query = iconQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return icons }
         return icons.filter { $0.localizedCaseInsensitiveContains(query) }
+    }
+
+    var filteredApps: [EditorAppChoice] {
+        let query = appQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return apps }
+        return apps.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    var visibleCategories: [DeckActionCategory] {
+        DeckActionCategory.allCases
+    }
+
+    var visibleActions: [DeckActionChoice] {
+        let query = actionQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let source: [DeckActionChoice]
+        if let selectedCategory, query.isEmpty {
+            source = DeckActionCatalog.choices(in: selectedCategory)
+        } else {
+            source = DeckActionCatalog.choices
+        }
+        guard !query.isEmpty else { return source }
+        return source.filter {
+            $0.title.localizedCaseInsensitiveContains(query) || $0.category.title.localizedCaseInsensitiveContains(query)
+        }
     }
 
     var previewLabel: String {
@@ -156,15 +171,26 @@ final class EditorViewModel {
         return DeckIcon(kind: iconKind, ref: iconRef)
     }
 
+    var recordedShortcutLabel: String {
+        KeyboardShortcut(
+            keyCode: keyCode,
+            command: command,
+            shift: shift,
+            option: option,
+            control: control
+        ).displayName
+    }
+
     func appear() {
         reload()
         apps = Self.installedApps()
         Task { await loadShortcuts() }
+        Task { await loadActionListsIfNeeded() }
     }
 
     func reload() {
         do {
-            deck = try loadDeck.execute()
+            deck = EditorImage.refreshedAppIcons(in: try loadDeck.execute())
             select(slot: selectedSlot)
             statusMessage = "Loaded deck revision \(deck.revision)."
             isDirty = false
@@ -173,21 +199,24 @@ final class EditorViewModel {
         }
     }
 
+    func toggleInspector() {
+        inspectorVisible.toggle()
+    }
+
     func select(slot: Int) {
+        stopRecordingShortcut()
         if !isSelecting {
             applySelectedSlotIfNamed()
         }
         isSelecting = true
-        defer {
-            DispatchQueue.main.async { [weak self] in
-                self?.isSelecting = false
-            }
-        }
+        defer { isSelecting = false }
 
         selectedSlot = slot
         editingOnState = false
         iconQuery = ""
         if let button = deck.button(at: slot) {
+            actionQuery = ""
+            appQuery = ""
             label = button.label
             color = Color(hex: button.color)
             opacity = button.resolvedOpacity
@@ -212,8 +241,9 @@ final class EditorViewModel {
                 usesTwoStates = false
                 resetOnAppearance(from: button)
             }
-            let action = button.actions.first ?? DeckAction(type: "toggleMute")
+            let action = button.actions.first ?? DeckAction(type: "openApp")
             actionType = action.type
+            selectedCategory = DeckActionCatalog.choice(for: action.type)?.category ?? .apps
             bundleId = action.bundleId ?? "com.apple.TextEdit"
             url = action.url ?? "https://"
             shortcutName = action.shortcutName ?? shortcutNames.first ?? ""
@@ -225,10 +255,60 @@ final class EditorViewModel {
             shift = action.shift ?? false
             option = action.option ?? false
             control = action.control ?? false
+            Task { await loadActionListsIfNeeded() }
         } else {
             resetEmptySlot()
-            statusMessage = "Empty slot \(slot + 1). Add a button or leave it blank."
+            statusMessage = "Empty slot \(slot + 1). Choose an action, or leave it blank."
         }
+    }
+
+    func chooseCategory(_ category: DeckActionCategory?) {
+        selectedCategory = category
+        actionQuery = ""
+    }
+
+    func chooseAction(_ choice: DeckActionChoice) {
+        actionType = choice.type
+        selectedCategory = choice.category
+        applyActionDefaults(choice)
+        if choice.type == "toggleMute" || choice.type == "setMute" {
+            setUsesTwoStates(true)
+        } else {
+            usesTwoStates = false
+            editingOnState = false
+        }
+        if choice.type == "openApp" {
+            if let app = apps.first(where: { $0.bundleId == bundleId }) ?? apps.first {
+                chooseApp(app)
+            }
+        } else {
+            applyLiveEdits()
+        }
+        Task { await loadActionListsIfNeeded() }
+    }
+
+    @discardableResult
+    func assignAction(_ type: String, to slot: Int) -> Bool {
+        guard let choice = DeckActionCatalog.choice(for: type) else { return false }
+        stopRecordingShortcut()
+        applySelectedSlotIfNamed()
+        select(slot: slot)
+        chooseAction(choice)
+        return deck.button(at: slot) != nil
+    }
+
+    func chooseApp(_ app: EditorAppChoice) {
+        bundleId = app.bundleId
+        label = app.name
+        color = Color(hex: "#2C2C2E")
+        opacity = 1
+        usesTwoStates = false
+        if let encoded = Self.appIconBase64(path: app.path) {
+            iconKind = "image"
+            iconRef = encoded
+            iconSource = .app
+        }
+        applyLiveEdits()
     }
 
     func setUsesTwoStates(_ enabled: Bool) {
@@ -285,6 +365,37 @@ final class EditorViewModel {
         applyLiveEdits()
     }
 
+    func startRecordingShortcut() {
+        stopRecordingShortcut()
+        isRecordingShortcut = true
+        statusMessage = "Press the shortcut keys now."
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+                self.stopRecordingShortcut()
+                self.statusMessage = "Shortcut recording cancelled."
+                return nil
+            }
+            self.keyCode = event.keyCode
+            self.command = event.modifierFlags.contains(.command)
+            self.shift = event.modifierFlags.contains(.shift)
+            self.option = event.modifierFlags.contains(.option)
+            self.control = event.modifierFlags.contains(.control)
+            self.stopRecordingShortcut()
+            self.applyLiveEdits()
+            self.statusMessage = "Recorded \(self.recordedShortcutLabel)."
+            return nil
+        }
+    }
+
+    func stopRecordingShortcut() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+        }
+        keyMonitor = nil
+        isRecordingShortcut = false
+    }
+
     func applyLiveEdits() {
         guard !isSelecting else { return }
         applySelectedSlotIfNamed()
@@ -320,12 +431,28 @@ final class EditorViewModel {
     }
 
     func clearSelectedSlot() {
+        stopRecordingShortcut()
         deck.setButton(nil, at: selectedSlot)
         isDirty = true
         isSelecting = true
         resetEmptySlot()
         isSelecting = false
         statusMessage = "Cleared slot \(selectedSlot + 1). Save to send it to the phone."
+    }
+
+    @discardableResult
+    func moveButton(from source: Int, to destination: Int) -> Bool {
+        stopRecordingShortcut()
+        applySelectedSlotIfNamed()
+        let swapped = deck.button(at: destination) != nil
+        guard deck.moveButton(from: source, to: destination) else { return false }
+        isDirty = true
+        isSelecting = true
+        select(slot: destination)
+        statusMessage = swapped
+            ? "Swapped slots \(source + 1) and \(destination + 1). Save to send it to the phone."
+            : "Moved slot \(source + 1) to slot \(destination + 1). Save to send it to the phone."
+        return true
     }
 
     func save() {
@@ -340,6 +467,48 @@ final class EditorViewModel {
         }
     }
 
+    private func applyActionDefaults(_ choice: DeckActionChoice) {
+        label = choice.title
+        onLabel = choice.title
+        shortcutName = ""
+        iconKind = "symbol"
+        iconRef = choice.icon
+        iconSource = .symbol
+        color = Color(hex: choice.color)
+        opacity = 1
+        if choice.type == "openMessages" {
+            bundleId = "com.apple.MobileSMS"
+            label = "Messages"
+            applyBundledAppLook(bundleId: bundleId, fallbackName: "Messages")
+        } else if choice.type == "openMail" {
+            bundleId = "com.apple.mail"
+            label = "Mail"
+            applyBundledAppLook(bundleId: bundleId, fallbackName: "Mail")
+        } else if choice.type == "openFinder" {
+            bundleId = "com.apple.finder"
+            label = "Finder"
+            applyBundledAppLook(bundleId: bundleId, fallbackName: "Finder")
+        } else if choice.type == "openNotes" {
+            bundleId = "com.apple.Notes"
+            label = "Notes"
+            applyBundledAppLook(bundleId: bundleId, fallbackName: "Notes")
+        } else if choice.type == "openSafari" {
+            bundleId = "com.apple.Safari"
+            label = "Safari"
+            applyBundledAppLook(bundleId: bundleId, fallbackName: "Safari")
+        }
+    }
+
+    private func applyBundledAppLook(bundleId: String, fallbackName: String) {
+        label = fallbackName
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId),
+           let encoded = Self.appIconBase64(path: url.path) {
+            iconKind = "image"
+            iconRef = encoded
+            iconSource = .app
+        }
+    }
+
     private func applySelectedSlotIfNamed() {
         if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             applySelectedSlot()
@@ -351,7 +520,7 @@ final class EditorViewModel {
         color = Color(hex: "#2F6FED")
         opacity = 1
         iconKind = "symbol"
-        iconRef = "square.grid.3x3.fill"
+        iconRef = "app.fill"
         iconSource = .symbol
         usesTwoStates = false
         editingOnState = false
@@ -360,7 +529,10 @@ final class EditorViewModel {
         onOpacity = 1
         onIconKind = "symbol"
         onIconRef = "square.grid.3x3.fill"
-        actionType = "toggleMute"
+        actionType = ""
+        bundleId = "com.apple.TextEdit"
+        url = "https://apple.com"
+        shortcutName = ""
     }
 
     private func resetOnAppearance(from button: DeckButton) {
@@ -411,10 +583,12 @@ final class EditorViewModel {
                 option: option,
                 control: control
             )
-        case "shortcut":
-            return DeckAction(type: "shortcut", shortcutName: shortcutName)
+        case "shortcut", "selectWifi", "selectBluetooth", "openPlaylist":
+            return DeckAction(type: actionType, shortcutName: shortcutName)
+        case "openMessages", "openMail", "openFinder", "openNotes", "openSafari":
+            return DeckAction(type: actionType, bundleId: bundleId)
         default:
-            return DeckAction(type: "toggleMute")
+            return DeckAction(type: actionType)
         }
     }
 
@@ -425,56 +599,181 @@ final class EditorViewModel {
         }
     }
 
+    private func loadActionListsIfNeeded() async {
+        switch actionType {
+        case "selectWifi":
+            wifiNetworks = systemActions.wifiNetworks()
+            adoptListedName(wifiNetworks)
+        case "selectBluetooth":
+            bluetoothDevices = systemActions.bluetoothDevices()
+            adoptListedName(bluetoothDevices)
+        case "openPlaylist":
+            playlists = await systemActions.musicPlaylists()
+            adoptListedName(playlists)
+        case "shortcut":
+            adoptListedName(shortcutNames)
+        default:
+            break
+        }
+    }
+
+    private func adoptListedName(_ names: [String]) {
+        guard !names.isEmpty else { return }
+        if shortcutName.isEmpty || !names.contains(shortcutName) {
+            shortcutName = names[0]
+            applyLiveEdits()
+        }
+    }
+
     private static func source(for icon: DeckIcon) -> EditorIconSource {
         icon.kind == "image" || icon.kind == "avatar" ? .image : .symbol
     }
 
-    private static func installedApps() -> [EditorAppChoice] {
+    private static func appIconBase64(path: String) -> String? {
+        EditorImage.pngBase64(from: NSWorkspace.shared.icon(forFile: path))
+    }
+
+    static func installedApps() -> [EditorAppChoice] {
         let folders = [
             URL(fileURLWithPath: "/Applications"),
-            URL(fileURLWithPath: "/System/Applications")
+            URL(fileURLWithPath: "/System/Applications"),
+            URL(fileURLWithPath: "/System/Applications/Utilities"),
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
         ]
+        var seen: Set<String> = []
         var choices: [EditorAppChoice] = []
         for folder in folders {
-            let urls = (try? FileManager.default.contentsOfDirectory(
-                at: folder,
-                includingPropertiesForKeys: nil
-            )) ?? []
-            for url in urls where url.pathExtension == "app" {
-                guard let bundle = Bundle(url: url), let bundleId = bundle.bundleIdentifier else { continue }
-                let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
-                    ?? url.deletingPathExtension().lastPathComponent
-                choices.append(EditorAppChoice(name: name, bundleId: bundleId))
-            }
+            collectApps(in: folder, seen: &seen, into: &choices)
         }
         return choices.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private static func collectApps(in folder: URL, seen: inout Set<String>, into choices: inout [EditorAppChoice]) {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        for url in urls {
+            if url.pathExtension == "app" {
+                guard let bundle = Bundle(url: url), let bundleId = bundle.bundleIdentifier else { continue }
+                guard seen.insert(bundleId).inserted else { continue }
+                let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+                    ?? bundle.object(forInfoDictionaryKey: "CFBundleName") as? String
+                    ?? url.deletingPathExtension().lastPathComponent
+                choices.append(EditorAppChoice(name: name, bundleId: bundleId, path: url.path))
+            } else if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                collectApps(in: url, seen: &seen, into: &choices)
+            }
+        }
     }
 }
 
 enum EditorImage {
-    static func pngBase64(from image: NSImage, maxSide: CGFloat = 128) -> String? {
-        let longest = max(image.size.width, image.size.height)
+    /// Longest side in pixels. Enough for retina keys, small enough to decode quickly.
+    static let maxPixelSide: CGFloat = 256
+
+    static func pngBase64(from image: NSImage, maxSide: CGFloat = maxPixelSide) -> String? {
+        guard let source = bestCGImage(from: image) else { return nil }
+        let srcW = CGFloat(source.width)
+        let srcH = CGFloat(source.height)
+        let longest = max(srcW, srcH)
         let scale = longest > 0 ? min(1, maxSide / longest) : 1
-        let size = NSSize(
-            width: max(1, (image.size.width * scale).rounded()),
-            height: max(1, (image.size.height * scale).rounded())
-        )
-        let output = NSImage(size: size)
-        output.lockFocus()
-        NSGraphicsContext.current?.imageInterpolation = .high
-        image.draw(
-            in: NSRect(origin: .zero, size: size),
-            from: NSRect(origin: .zero, size: image.size),
-            operation: .copy,
-            fraction: 1
-        )
-        output.unlockFocus()
-        guard let tiff = output.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
-              let png = bitmap.representation(using: .png, properties: [:]) else {
+        let dstW = max(1, Int((srcW * scale).rounded()))
+        let dstH = max(1, Int((srcH * scale).rounded()))
+
+        guard let context = CGContext(
+            data: nil,
+            width: dstW,
+            height: dstH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: dstW, height: dstH))
+        guard let scaled = context.makeImage() else { return nil }
+        let bitmap = NSBitmapImageRep(cgImage: scaled)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
             return nil
         }
         return png.base64EncodedString()
+    }
+
+    static func refreshedAppIcons(in file: DeckFile) -> DeckFile {
+        var next = file
+        for profileIndex in next.profiles.indices {
+            for pageIndex in next.profiles[profileIndex].pages.indices {
+                for buttonIndex in next.profiles[profileIndex].pages[pageIndex].buttons.indices {
+                    next.profiles[profileIndex].pages[pageIndex].buttons[buttonIndex] = refreshedAppIcon(
+                        next.profiles[profileIndex].pages[pageIndex].buttons[buttonIndex]
+                    )
+                }
+            }
+        }
+        return next
+    }
+
+    private static func refreshedAppIcon(_ button: DeckButton) -> DeckButton {
+        guard let encoded = appIconBase64(for: button) else { return button }
+        var next = button
+        if shouldRefreshAppIcon(button.icon, actions: button.actions) {
+            next.icon = DeckIcon(kind: "image", ref: encoded)
+        }
+        if var appearance = next.onAppearance, shouldRefreshAppIcon(appearance.icon, actions: button.actions) {
+            appearance.icon = DeckIcon(kind: "image", ref: encoded)
+            next.onAppearance = appearance
+        }
+        return next
+    }
+
+    private static func shouldRefreshAppIcon(_ icon: DeckIcon, actions: [DeckAction]) -> Bool {
+        guard icon.kind == "image" || icon.kind == "avatar" else { return false }
+        return actions.contains { action in
+            DeckActionCatalog.hidesAppearance(for: action.type) && appBundleId(for: action) != nil
+        }
+    }
+
+    private static func appIconBase64(for button: DeckButton) -> String? {
+        for action in button.actions {
+            guard let bundleId = appBundleId(for: action),
+                  let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
+                continue
+            }
+            return pngBase64(from: NSWorkspace.shared.icon(forFile: url.path))
+        }
+        return nil
+    }
+
+    private static func appBundleId(for action: DeckAction) -> String? {
+        if let bundleId = action.bundleId, !bundleId.isEmpty {
+            return bundleId
+        }
+        switch action.type {
+        case "openMessages": return "com.apple.MobileSMS"
+        case "openMail": return "com.apple.mail"
+        case "openFinder": return "com.apple.finder"
+        case "openNotes": return "com.apple.Notes"
+        case "openSafari": return "com.apple.Safari"
+        default: return nil
+        }
+    }
+
+    private static func bestCGImage(from image: NSImage) -> CGImage? {
+        let best = image.representations.max { lhs, rhs in
+            (lhs.pixelsWide * lhs.pixelsHigh) < (rhs.pixelsWide * rhs.pixelsHigh)
+        }
+        if let best {
+            var rect = CGRect(x: 0, y: 0, width: best.pixelsWide, height: best.pixelsHigh)
+            if let cgImage = best.cgImage(forProposedRect: &rect, context: nil, hints: nil) {
+                return cgImage
+            }
+        }
+        var rect = CGRect(origin: .zero, size: image.size)
+        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
     }
 
     static func nsImage(from icon: DeckIcon) -> NSImage? {

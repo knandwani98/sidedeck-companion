@@ -6,5 +6,15 @@
 	<array>
 		<string>_sidedeck._tcp</string>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>SideDeck Companion uses Bluetooth to list and connect paired devices for deck buttons.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>SideDeck Companion uses Bluetooth to list and connect paired devices for deck buttons.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>SideDeck Companion uses location to list nearby Wi-Fi networks for deck buttons.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>SideDeck Companion controls Music, Finder, and System Settings to run deck buttons.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>SideDeck Companion captures the screen when you press a Screenshot button.</string>
 </dict>
 </plist>

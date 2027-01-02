@@ -1,6 +1,6 @@
-/// Phase 1 status: the Mac can run local test actions from the menu bar.
+/// Fallback status shown in the menu bar before the link server reports a connection.
 struct PlaceholderCompanionStatus: CompanionStatusProviding {
     func currentStatus() -> CompanionStatus {
-        CompanionStatus(summary: "Ready to test Mac actions")
+        CompanionStatus(summary: "Ready")
     }
 }

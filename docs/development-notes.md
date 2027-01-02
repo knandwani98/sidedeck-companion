@@ -16,7 +16,7 @@ Machine: MacBook, macOS 27.2.1, 31 December 2026.
 - Read and wrote `kAudioHardwareServiceDeviceProperty_VirtualMainVolume`.
 - Read and wrote `kAudioDevicePropertyMute`.
 - Verified set volume 0.50 → 0.35, mute on, then restored 0.50 / unmuted.
-- The Test Actions window listens for volume and mute changes, including changes made outside the app.
+- Volume and mute observation includes changes made outside the app.
 
 ### Brightness
 
@@ -27,7 +27,7 @@ Machine: MacBook, macOS 27.2.1, 31 December 2026.
 ### Keyboard shortcut
 
 - Posting keys uses `CGEvent`.
-- macOS requires Accessibility permission. The Test Actions window can prompt and open the Accessibility settings pane.
+- macOS requires Accessibility permission.
 - The test key is F13, chosen because it is rarely bound.
 
 ### Open app and website
@@ -38,7 +38,7 @@ Machine: MacBook, macOS 27.2.1, 31 December 2026.
 ### Apple Shortcuts
 
 - `shortcuts list` works on this Mac and returns the user's shortcuts.
-- The Test Actions window lists those names and runs the selected one with `shortcuts run`.
+- Shortcuts run with `shortcuts run`.
 - Home shortcuts were not auto-run during the spike.
 
 ## Phase 2 protocol
@@ -74,6 +74,6 @@ Machine: MacBook, macOS 27.2.1, 31 December 2026.
 - A corrupt deck file loads the backup. A missing file seeds the starter deck.
 - Each button currently has one action. Multi-actions stay a Pro feature.
 - After Save, the Mac sends the updated client deck to the connected phone.
-- Core Audio now fans volume and mute changes out to every observer, so the Test Actions window and the phone can both listen.
+- Core Audio now fans volume and mute changes out to every observer, so the phone can listen.
 - After `hello`, the Mac sends `welcome`, the client deck, and `state`. Later volume or mute changes are pushed as `state`.
 

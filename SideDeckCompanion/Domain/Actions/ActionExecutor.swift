@@ -11,6 +11,7 @@ struct ActionExecutor: ActionRunning {
     private let openWebsite: OpenWebsite
     private let postKeyboardShortcut: PostKeyboardShortcut
     private let runAppleShortcut: RunAppleShortcut
+    private let systemActions: any SystemActionRunning
 
     init(
         toggleMute: ToggleMute,
@@ -20,7 +21,8 @@ struct ActionExecutor: ActionRunning {
         openApplication: OpenApplication,
         openWebsite: OpenWebsite,
         postKeyboardShortcut: PostKeyboardShortcut,
-        runAppleShortcut: RunAppleShortcut
+        runAppleShortcut: RunAppleShortcut,
+        systemActions: any SystemActionRunning
     ) {
         self.toggleMute = toggleMute
         self.setVolume = setVolume
@@ -30,6 +32,7 @@ struct ActionExecutor: ActionRunning {
         self.openWebsite = openWebsite
         self.postKeyboardShortcut = postKeyboardShortcut
         self.runAppleShortcut = runAppleShortcut
+        self.systemActions = systemActions
     }
 
     func run(_ action: DeckAction) async throws {
@@ -71,7 +74,7 @@ struct ActionExecutor: ActionRunning {
             }
             try await runAppleShortcut.execute(named: name)
         default:
-            throw ActionError.unknownAction(action.type)
+            try await systemActions.run(action)
         }
     }
 }

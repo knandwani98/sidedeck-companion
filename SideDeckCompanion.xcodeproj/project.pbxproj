@@ -341,8 +341,13 @@
 				INFOPLIST_KEY_CFBundleName = "SideDeck Companion";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "SideDeck Companion controls Music, Finder, and System Settings to run deck buttons.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "SideDeck Companion uses Bluetooth to list and connect paired devices for deck buttons.";
+				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "SideDeck Companion uses Bluetooth to list and connect paired devices for deck buttons.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "SideDeck Companion uses the local network to connect with your iPhone or iPad.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "SideDeck Companion uses location to list nearby Wi-Fi networks for deck buttons.";
+				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "SideDeck Companion captures the screen when you press a Screenshot button.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -380,8 +385,13 @@
 				INFOPLIST_KEY_CFBundleName = "SideDeck Companion";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "SideDeck Companion controls Music, Finder, and System Settings to run deck buttons.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "SideDeck Companion uses Bluetooth to list and connect paired devices for deck buttons.";
+				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "SideDeck Companion uses Bluetooth to list and connect paired devices for deck buttons.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "SideDeck Companion uses the local network to connect with your iPhone or iPad.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "SideDeck Companion uses location to list nearby Wi-Fi networks for deck buttons.";
+				INFOPLIST_KEY_NSScreenCaptureUsageDescription = "SideDeck Companion captures the screen when you press a Screenshot button.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
